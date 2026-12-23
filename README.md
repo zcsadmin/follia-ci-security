@@ -31,6 +31,46 @@ Where `requirements.txt` is generated from `requirements.base.txt` and not commi
 workflow scans `requirements.base.txt` instead. Trivy can only match CVEs against **pinned**
 versions (`package==1.2.3`): unpinned dependencies are not checked.
 
+## Reports and comparison between runs
+
+Every run uploads the full reports as artifacts, kept for 90 days:
+
+| Artifact | Files |
+|---|---|
+| `semgrep` | `semgrep.json` |
+| `trivy` | `trivy-libraries.json`, `trivy-image.json` |
+| `gitleaks` | `gitleaks.json` |
+
+The job summary stays the quick way to read a single run, but GitHub does not expose
+summaries through its API: the artifacts are what makes the results readable from outside
+the run page, and comparable between runs. Trivy is run once, in JSON, and the table of the
+summary is rendered from that JSON with `trivy convert`.
+
+Since every run reports the whole state of the repository, telling a finding that appeared
+last night from one that has been there for weeks needs two runs compared:
+
+```
+scripts/compare-runs.py --repo zcsadmin/agent-chat-server
+```
+
+It takes the last two **scheduled** runs (the Monday scan on `main`), downloads their
+artifacts with `gh` and prints, per tool, what is new, what is still there and what is
+fixed. Useful options:
+
+| Option | Description |
+|---|---|
+| `--repo OWNER/REPO` | required, repeat it to go through several services in one go |
+| `--new ID --old ID` | compare two specific runs instead of the last two |
+| `--event ''` | include runs that are not scheduled (pull requests, manual) |
+| `--workflow FILE` | caller workflow file, if it is not `on-pr_security-scan.yml` |
+| `--json` | machine-readable output |
+
+A finding is the same finding across runs when: Semgrep, same rule, file and matched code
+(not the line number, which shifts whenever a line is added above); Trivy, same CVE,
+package and installed version; gitleaks, same fingerprint. Runs older than this feature
+have no Trivy or gitleaks artifact, and the script says so instead of reporting everything
+as new.
+
 ## Exceptions
 
 - Semgrep: `// nosemgrep: <rule-id>` (or `# nosemgrep: <rule-id>`) on the line, with a comment
