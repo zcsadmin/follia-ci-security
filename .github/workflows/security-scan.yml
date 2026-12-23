@@ -144,9 +144,13 @@ jobs:
 
       - name: Scan libraries
         run: |
+          # JSON is the report that is kept as an artifact and compared between runs;
+          # the table of the summary is rendered from it, so the scan runs only once.
           docker run --rm -v "$PWD:/src" -w /src "$TRIVY_IMAGE" fs \
             --scanners vuln --skip-dirs '**/target' --skip-dirs '**/node_modules' --exit-code 0 \
-            --format table --output trivy-libraries.txt .
+            --format json --output trivy-libraries.json .
+          docker run --rm -v "$PWD:/src" -w /src "$TRIVY_IMAGE" convert \
+            --scanners vuln --format table --output trivy-libraries.txt trivy-libraries.json
 
       - name: Find base image
         env:
@@ -188,7 +192,9 @@ jobs:
         run: |
           docker run --rm -v "$PWD:/src" -w /src "$TRIVY_IMAGE" image \
             --scanners vuln --exit-code 0 \
-            --format table --output trivy-image.txt "$BASE_IMAGE"
+            --format json --output trivy-image.json "$BASE_IMAGE"
+          docker run --rm -v "$PWD:/src" -w /src "$TRIVY_IMAGE" convert \
+            --scanners vuln --format table --output trivy-image.txt trivy-image.json
 
       - name: Write summary
         if: always()
@@ -203,6 +209,16 @@ jobs:
             cat trivy-image.txt 2>/dev/null || echo "Scan not completed."
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: trivy
+          path: |
+            trivy-libraries.json
+            trivy-image.json
+          if-no-files-found: ignore
 
   gitleaks:
     name: gitleaks (secrets)
@@ -245,3 +261,11 @@ jobs:
             fi
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: gitleaks
+          path: gitleaks.json
+          if-no-files-found: ignore
