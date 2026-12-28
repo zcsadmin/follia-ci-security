@@ -78,6 +78,52 @@ as new.
 - gitleaks: the finding's fingerprint in `.gitleaksignore`.
 - Trivy: the CVE id in `.trivyignore`, with a comment explaining why.
 
+## Avviso quando un repo smette di far girare le pipeline
+
+Su `aip-generative-ai-webservice` non è partito nessun workflow per 53 giorni e nessuno se
+n'è accorto: niente test sulle pull request, niente deploy, e gli ambienti hanno continuato a
+servire la build di due mesi prima. Il controllo che lo intercetta sta **qui e non dentro i
+repo sorvegliati**, perché un repo con le Actions ferme non può accorgersi di sé stesso.
+
+`scheduled_repo-activity-check.yml` gira ogni giorno alle 07:00 UTC e usa
+`scripts/check-repo-activity.py`. I repo sorvegliati sono scoperti da solo: tutti quelli
+dell'organizzazione che hanno `.github/workflows/on-pr_security-scan.yml`, così non c'è una
+lista da tenere allineata a mano.
+
+Due controlli, che intercettano guasti diversi:
+
+| Controllo | Quando scatta | Perché |
+|---|---|---|
+| `stale` | l'ultimo run è più vecchio di 9 giorni | ogni repo chiamante ha il cron del lunedì, quindi un run a settimana è garantito: oltre quella soglia non sta partendo nemmeno lo schedule |
+| `silent` | ci sono stati push negli ultimi 3 giorni ma nessun run | è la forma che aveva il guasto vero, eventi che arrivano e niente che parte, e non scatta su un repo semplicemente fermo |
+
+L'avviso è una **issue in questo repo**, con la label `pipeline-ferma`, assegnata a chi deve
+riceverlo: la mail la manda GitHub. Un workflow che fallisce notifica solo chi ha toccato per
+ultimo la riga del cron, ed è il motivo per cui quella strada non è stata usata. La issue
+viene aggiornata invece che duplicata finché il problema dura, e si chiude da sola quando i
+run riprendono.
+
+### Il segreto che serve
+
+Il workflow ha bisogno di **`ORG_READ_TOKEN`**, un segreto di questo repo con accesso in
+lettura alle Actions e ai metadati dei repo dell'organizzazione: il `GITHUB_TOKEN` del
+workflow raggiunge solo il repo in cui gira. Basta un token a granularità fine con `Actions:
+read` e `Metadata: read` sui repo dell'organizzazione. Le issue le apre invece il
+`GITHUB_TOKEN`, che qui ha `issues: write`: un token di sola lettura non potrebbe.
+
+Se `ORG_READ_TOKEN` manca, il workflow **fallisce** invece di proseguire: un controllo che
+dice che va tutto bene perché non riesce a leggere niente sarebbe peggio di nessun controllo.
+
+### Provarlo a mano
+
+```
+scripts/check-repo-activity.py --dry-run                      # stampa e non tocca nessuna issue
+scripts/check-repo-activity.py --repo zcsadmin/<repo> --stale-days 0 --dry-run
+```
+
+Con `--dry-run` non apre, non aggiorna e non chiude niente. Da GitHub si lancia con
+*Run workflow* e la casella *dry-run*.
+
 ## Shared rules
 
 `rules/<language>/*.yml` are Semgrep rules for patterns specific to our code, applied to every
