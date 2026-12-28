@@ -1,0 +1,69 @@
+name: SCHEDULED - Repo activity check
+
+# AP-6020: warns when a repository stops running its pipelines.
+#
+# On aip-generative-ai-webservice nothing ran for 53 days and nobody noticed
+# (AP-6014). The check lives here and not inside the watched repositories on
+# purpose: a repository whose Actions are stuck cannot notice it by itself.
+#
+# The warning is a GitHub issue in this repository, assigned to ASSIGNEE, so the
+# mail is sent by GitHub. A failed workflow would notify only whoever last edited
+# the cron line, which is why that route is not used.
+
+on:
+  schedule:
+    - cron: '0 7 * * *'   # every day at 07:00 UTC (08:00/09:00 Europe/Rome)
+  workflow_dispatch:
+    inputs:
+      dry-run:
+        description: "Only print the outcome, touch no issue"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  issues: write
+
+env:
+  ASSIGNEE: cavinclaud
+
+jobs:
+  check:
+    name: Check that every watched repository is still running
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # ORG_READ_TOKEN needs read access to the Actions and metadata of the
+      # organisation's repositories: the default GITHUB_TOKEN only reaches this
+      # one. Without it the step fails loudly rather than reporting everything
+      # as healthy, which would be worse than no check at all.
+      - name: Check that the organisation token is present
+        env:
+          ORG_READ_TOKEN: ${{ secrets.ORG_READ_TOKEN }}
+        run: |
+          if [ -z "$ORG_READ_TOKEN" ]; then
+            echo "::error::ORG_READ_TOKEN is not set: the check cannot read the other repositories."
+            exit 1
+          fi
+
+      - name: Run the check
+        env:
+          # ORG_READ_TOKEN legge i run degli altri repository, GITHUB_TOKEN apre le
+          # issue qui: un token di sola lettura non potrebbe aprirle.
+          ORG_READ_TOKEN: ${{ secrets.ORG_READ_TOKEN }}
+          ISSUE_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          DRY_RUN: ${{ inputs.dry-run && '--dry-run' || '' }}
+        run: |
+          python3 scripts/check-repo-activity.py --assignee "$ASSIGNEE" $DRY_RUN | tee report.txt
+
+      - name: Write summary
+        if: always()
+        run: |
+          {
+            echo "## Repo activity check"
+            echo '```'
+            cat report.txt 2>/dev/null || echo "Check not completed."
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
