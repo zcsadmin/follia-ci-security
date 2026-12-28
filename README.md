@@ -75,7 +75,10 @@ as new.
 
 - Semgrep: `// nosemgrep: <rule-id>` (or `# nosemgrep: <rule-id>`) on the line, with a comment
   explaining why.
-- gitleaks: the finding's fingerprint in `.gitleaksignore`.
+- gitleaks: the finding's fingerprint in `.gitleaksignore`, in the root of the repository, with a
+  comment saying why. The fingerprint is `<path>:<rule-id>:<line>` with the path relative to the
+  repository, the same both in this workflow and when gitleaks is run by hand from the root; read
+  it from the `Fingerprint` field of the `gitleaks` artifact of a run.
 - Trivy: the CVE id in `.trivyignore`, with a comment explaining why.
 
 ## Avviso quando un repo smette di far girare le pipeline
