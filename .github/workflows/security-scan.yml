@@ -236,12 +236,15 @@ jobs:
         run: |
           if [ -n "$BASE_SHA" ]; then
             # PR: only the commits of the PR
-            mode=(git /src --log-opts="$BASE_SHA..$HEAD_SHA")
+            mode=(git . --log-opts="$BASE_SHA..$HEAD_SHA")
           else
             # scheduled or manual: the current tree
-            mode=(dir /src)
+            mode=(dir .)
           fi
-          docker run --rm -v "$PWD:/src" "$GITLEAKS_IMAGE" "${mode[@]}" \
+          # -w /src and a relative path: the fingerprint of a finding carries the path
+          # as scanned, so scanning /src would bake the container's mount point into it
+          # and the .gitleaksignore entries would only work inside this workflow.
+          docker run --rm -v "$PWD:/src" -w /src "$GITLEAKS_IMAGE" "${mode[@]}" \
             --redact --exit-code 0 --no-banner \
             --report-format json --report-path /src/gitleaks.json
 
